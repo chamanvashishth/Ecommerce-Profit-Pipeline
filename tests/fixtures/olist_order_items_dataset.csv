@@ -1,0 +1,4 @@
+order_id,order_item_id,product_id,seller_id,shipping_limit_date,price,freight_value
+o1,1,p1,s1,2018-01-03 12:00:00,40.00,4.00
+o1,2,p2,s1,2018-01-03 12:00:00,60.00,6.00
+o2,1,p1,s1,2018-02-03 12:00:00,25.50,3.00
