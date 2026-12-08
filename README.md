@@ -2,11 +2,11 @@
 
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-356786) ![DuckDB raw storage](https://img.shields.io/badge/DuckDB-raw%20storage-876014) ![pytest fixture tests](https://img.shields.io/badge/pytest-fixture%20tests-246758) [![GitHub Actions fixture checks](https://github.com/chamanvashishth/Ecommerce-Profit-Pipeline/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/chamanvashishth/Ecommerce-Profit-Pipeline/actions/workflows/test.yml)
 
-**Planned stack** · dbt-duckdb for SQL models · Streamlit for the dashboard
+**Sample app** · Streamlit raw-table explorer · **Planned models** · dbt-duckdb
 
 A shopper spends R$100 on two products. The marketplace records the items, freight, payments and reviews in separate files. How do you put the order back together and still get R$100?
 
-This project uses Olist’s Brazilian marketplace data to measure category revenue, estimate profit under explicit cost assumptions, and study repeat purchases and delivery ratings. **The raw warehouse runs today.** The analytical models and dashboard are the next milestones.
+This project uses Olist’s Brazilian marketplace data to measure category revenue, estimate profit under explicit cost assumptions, and study repeat purchases and delivery ratings. The raw warehouse and Streamlit sample explorer run today. The analytical models and business dashboard are planned.
 
 ![Animated receipt for synthetic order o1. Its two items cost R$40 and R$60. Joining two payments doubles their sum to R$200. Joining two reviews doubles it again to R$400. The two original item keys total R$100.](docs/images/order-receipt.gif)
 
@@ -41,7 +41,7 @@ python load_raw.py --source tests/fixtures --database data/sample.duckdb
 python -m pytest -q
 ```
 
-**Expected check:** nine table counts, including two orders, three items, three payments and three reviews. Run the loader again against the same database to get the same counts. The test suite should report `3 passed`.
+**Expected check:** nine table counts, including two orders, three items, three payments and three reviews. Run the loader again against the same database to get the same counts. The test suite should report `4 passed`.
 
 For a full load, extract the nine [Olist CSVs from Kaggle](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) into `data/olist/` with their original names. Use a separate database for this run:
 
@@ -80,6 +80,8 @@ flowchart TD
 
 The item fact, `fct_order_items`, will link to customer, product, seller and date dimensions. Its checks will cover unique item keys, required fields, dimension relationships and revenue reconciliation. Full-dataset findings and recommended actions are pending those checks. All figures in the animated receipt come from the synthetic fixture.
 
-### Dashboard deployment
+### Run or deploy the sample explorer
 
-The planned host is [Streamlit Community Cloud](https://share.streamlit.io/). The repository currently runs as a command-line pipeline. Once the dashboard is built, its deployment settings will be branch `main` and entrypoint `streamlit_app.py`. The hosted app will need its dependencies and access to validated marts because local DuckDB files are excluded from Git. [Deployment guide](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/deploy)
+After installing the requirements, run `python -m streamlit run streamlit_app.py`. The app loads the nine committed synthetic CSVs with the same DuckDB loader as the command-line pipeline. Choose a raw table to inspect its rows. The fixture starts with two orders, three items and three payments.
+
+On [Streamlit Community Cloud](https://share.streamlit.io/), select repository `chamanvashishth/Ecommerce-Profit-Pipeline`, branch `main`, main file `streamlit_app.py` and Python 3.12. The demo builds a temporary database on startup and needs no Kaggle credentials. Full-data analytics and estimated profit are future milestones.
