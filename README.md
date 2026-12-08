@@ -1,40 +1,69 @@
 # Ecommerce Profit Pipeline
 
-Which categories generate merchandise revenue, which customers come back, and how do reviews differ when delivery is late? This project will answer those questions from the Brazilian E-Commerce Public Dataset by Olist. Milestone 1 delivers the raw snapshot and fixture CI.
+An analytics project using Olist's Brazilian ecommerce data to study repeat purchases, category revenue and the relationship between late delivery and customer reviews.
 
-## Run milestone 1
+**Current milestone:** The Python loader imports all nine CSVs into DuckDB. GitHub Actions tests the load on a small synthetic dataset. The dbt models, profit estimates and Streamlit dashboard are planned.
 
-Use Python 3.12. From this directory, run these commands in a Python environment of your choice.
+## Run the sample
+
+Use Python 3.12. Clone the repository and run these commands from its root, preferably in a virtual environment.
 
 ```sh
+git clone https://github.com/chamanvashishth/Ecommerce-Profit-Pipeline.git
+cd Ecommerce-Profit-Pipeline
 python -m pip install -r requirements.txt
-python load_raw.py --source tests/fixtures --database data/sample.duckdb
 python load_raw.py --source tests/fixtures --database data/sample.duckdb
 python -m pytest -q
 ```
 
-Both loads should report nine tables, including two orders, three items, three payments and three reviews. Pytest should report three passing tests. It checks all fixture rows after both loads, rollback after a later source fails, and the missing-input error.
+The loader prints a row count for each of nine tables. The sample contains two orders, three items, three payments and three reviews. Repeat the load command to check that the counts stay the same. Expect three passing tests covering row-for-row agreement on reruns, rollback after a failed refresh and a missing input file.
 
-To use real data, extract the nine CSV files from [Olist on Kaggle](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) into data/olist and run the following command. Separate database paths keep sample and full runs independent.
+## Run with the Olist dataset
+
+Download and extract the [Brazilian E-Commerce Public Dataset by Olist](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce). Place the nine CSVs directly in `data/olist/` with their original filenames, then run:
 
 ```sh
 python load_raw.py --source data/olist --database data/olist.duckdb
 ```
 
-## Architecture and design
+The sample and full runs write separate database files. The downloaded data and generated databases are excluded from Git.
 
-Python loads the nine CSVs into DuckDB's raw schema. Each file is a complete snapshot. The loader replaces all nine tables in one transaction so reruns pick up removals and corrections and a failed refresh preserves the previous snapshot. Raw fields use VARCHAR to retain source text, including leading zeros. Empty CSV fields become SQL NULL. Readers should finish their session before another process writes the database.
+## How the pipeline works
 
-The planned dbt-duckdb layers are staging (types and source names), intermediate (order-level payment and review logic), and marts (item fact, customer, product, seller and date dimensions). Streamlit will read the marts. The item key is (order_id, order_item_id). Cohorts use customer_unique_id across orders. Delivery and reviews will be compared at order grain. Keep item price separate from freight and actual payments. Label the future cost seed and all derived profit figures as assumptions.
+| Layer | Responsibility | Status |
+| --- | --- | --- |
+| Raw | Load nine source snapshots into the DuckDB `raw` schema | Implemented |
+| Staging | Cast timestamps and monetary amounts, and standardize source column names | Planned |
+| Intermediate | Resolve multiple payments and reviews per order before using them with item data | Planned |
+| Marts | Build `fct_order_items` at one row per `(order_id, order_item_id)`, with customer, product, seller and date dimensions | Planned |
+| Dashboard | Read validated marts in Streamlit | Planned |
 
-## Fixture and CI
+Each refresh replaces all nine raw tables in one transaction. This picks up corrections and deletions. A failure partway through the refresh restores the previous snapshot. Raw columns use text to preserve source values such as ZIP code prefixes with leading zeros.
 
-The nine synthetic CSVs are small enough to inspect. Order o1 has two items, two payments and two reviews to expose accidental multiplication in later joins. Orders o1 and o2 belong to the same buyer through different customer IDs. GitHub Actions installs the pinned dependencies and runs pytest on pushes and pull requests. Commit the contents of this directory at the repository root, including .github. Keep downloaded data under the ignored data directory.
+## Analysis and limitations
 
-## Findings and limitations
+| Question | Planned calculation |
+| --- | --- |
+| Which customers return? | Group buyers by first observed purchase month using `customer_unique_id`. Count distinct returning buyers in subsequent months. |
+| Which categories generate revenue? | Sum item prices by product category and reconcile the total to raw item prices. Track freight and payments separately. |
+| How do reviews differ for late deliveries? | Compare scores for late and on-time deliveries at order grain, using one consistently selected review per order. Interpret the difference as an association. |
 
-Full-data findings and actions are pending the validated marts. The fixture exercises pipeline behavior only. Later analysis will measure repeat purchasing within the observation window, calculate revenue from item prices, and report an association between lateness and review score. Profit estimates depend on assumed costs.
+The fixture deliberately gives one order two items, two payments and two reviews. Joining all three tables directly would count each item's price four times. Future mart checks will cover unique grain, required keys, dimension relationships and revenue reconciliation.
 
-## Your SQL checkpoint
+Profit will be an estimate based on an explicitly labelled assumed-cost seed. Full-data findings and recommended actions are pending validation. The synthetic fixture supports testing only.
 
-Write a SELECT against raw.order_items that returns order_id, order_item_id and the row count for every repeated composite key. Run it against the sample database. Expected output is zero rows. Explain why checking order_id alone would flag a legitimate order. Submit the query for review before starting dbt staging.
+## Deployment
+
+**Today:** Run the loader locally and use GitHub Actions for fixture checks on pushes and pull requests. The loader is a command-line program.
+
+**Dashboard milestone:** Deploy the dashboard on [Streamlit Community Cloud](https://share.streamlit.io/). First add a root-level `streamlit_app.py`, declare its dependencies and give the hosted app access to the validated marts. The local `data/` directory is excluded from Git, so the hosted app needs its own data source. A reproducible portfolio demo can build sample marts from the committed fixtures and label them as synthetic.
+
+Once the app runs locally with `python -m streamlit run streamlit_app.py`, choose **Create app** in Community Cloud. Select `chamanvashishth/Ecommerce-Profit-Pipeline`, branch `main` and entrypoint `streamlit_app.py`. [Streamlit deployment guide](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/deploy)
+
+## Repository guide
+
+- [Raw loader](load_raw.py)
+- [Synthetic CSV fixtures](tests/fixtures/)
+- [Loader tests](tests/test_raw.py)
+- [GitHub Actions workflow](.github/workflows/test.yml)
+- [Pinned dependencies](requirements.txt)
