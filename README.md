@@ -1,8 +1,65 @@
 # Ecommerce Profit Pipeline
 
-An analytics project using Olist's Brazilian ecommerce data to study repeat purchases, category revenue and the relationship between late delivery and customer reviews.
+**What sold, who came back, and did late orders receive lower ratings?** This project uses Olist’s Brazilian marketplace data to help a retail team answer those questions. It also aims to estimate how much of each sale remains after assumed product costs.
 
-**Current milestone:** The Python loader imports all nine CSVs into DuckDB. GitHub Actions tests the load on a small synthetic dataset. The dbt models, profit estimates and Streamlit dashboard are planned.
+```mermaid
+flowchart TD
+    O["A shopper places an order"]
+    O --> I["Items and prices"]
+    O --> B["Buyer and purchase date"]
+    O --> D["Delivery date and reviews"]
+    I --> R["Which categories earn revenue?"]
+    B --> C["Which buyers shop again?"]
+    D --> S["Do late orders get lower ratings?"]
+    R --> P["With assumed costs, what profit is left?"]
+```
+
+**Available today:** A Python loader brings nine CSV files into DuckDB in one transaction. A small synthetic dataset lets anyone try it, and GitHub Actions checks each push. The business metrics and Streamlit dashboard are planned.
+
+## Why counting an order is harder than it looks
+
+Consider order `o1` from the [sample data](tests/fixtures/). The shopper bought two items, split the payment and left two review records.
+
+| What happened | Records for this order | What they tell us |
+| --- | --- | --- |
+| Two items sold | R$40 + R$60 | R$100 merchandise revenue |
+| Freight charged | R$4 + R$6 | R$10 shipping |
+| Payment split | R$80 by card + R$30 by voucher | R$110 collected |
+| Two reviews recorded | 2 stars and 3 stars | Two scores for one delivery |
+
+Joining items, payments and reviews on order ID creates **2 × 2 × 2 = 8 rows**. Adding the item prices across those rows produces **R$400** for a sale worth **R$100**. The planned item table will count each item once. Payment and review records will be handled separately at the order level.
+
+## From CSV files to a dashboard
+
+```mermaid
+flowchart TD
+    subgraph built["Available today"]
+        A["Olist CSVs or synthetic fixtures"] --> B["Python loader"]
+        B --> C["DuckDB raw tables"]
+    end
+    subgraph planned["Planned"]
+        D["dbt staging: type amounts and dates"] --> E["Intermediate models: resolve payments and reviews"]
+        E --> F["Marts: sales, repeat purchases and delivery ratings"]
+        G["Seed file: assumed product costs"] --> F
+        F --> H["Streamlit dashboard"]
+    end
+    C --> D
+```
+
+The loader replaces all nine raw tables together. A corrected source file is reflected on the next run, and a failed refresh preserves the previous snapshot. Raw columns retain text values, including leading zeros in ZIP code prefixes.
+
+## What the metrics will mean
+
+| Metric | How it will be calculated | Decision it can inform |
+| --- | --- | --- |
+| Category revenue | Sum item prices by product category. Keep freight separate and check the total against raw item prices. | Which categories deserve a closer look at pricing or assortment? |
+| Estimated profit | Subtract costs from a clearly labelled assumption file from merchandise revenue. | Which categories still look attractive if assumed costs rise? |
+| Repeat purchases | Group buyers by first observed purchase month using `customer_unique_id`, then count distinct buyers who return in later months. | Which customer groups warrant a retention experiment? |
+| Delivery and ratings | Compare review scores for late and on-time orders using one consistently selected review per order. | Where should operations investigate the delivery experience? |
+
+The planned sales fact, `fct_order_items`, will contain one row per `(order_id, order_item_id)` and link to customer, product, seller and date dimensions. Tests will check the item key, required fields, dimension relationships and revenue reconciliation.
+
+**Interpretation limits:** Repeat purchasing is observable only within the dataset’s time window. Delivery comparisons show an association. Profit depends on assumed costs. Full-data findings and actions will be published after the models pass validation.
 
 ## Run the sample
 
@@ -27,30 +84,6 @@ python load_raw.py --source data/olist --database data/olist.duckdb
 ```
 
 The sample and full runs write separate database files. The downloaded data and generated databases are excluded from Git.
-
-## How the pipeline works
-
-| Layer | Responsibility | Status |
-| --- | --- | --- |
-| Raw | Load nine source snapshots into the DuckDB `raw` schema | Implemented |
-| Staging | Cast timestamps and monetary amounts, and standardize source column names | Planned |
-| Intermediate | Resolve multiple payments and reviews per order before using them with item data | Planned |
-| Marts | Build `fct_order_items` at one row per `(order_id, order_item_id)`, with customer, product, seller and date dimensions | Planned |
-| Dashboard | Read validated marts in Streamlit | Planned |
-
-Each refresh replaces all nine raw tables in one transaction. This picks up corrections and deletions. A failure partway through the refresh restores the previous snapshot. Raw columns use text to preserve source values such as ZIP code prefixes with leading zeros.
-
-## Analysis and limitations
-
-| Question | Planned calculation |
-| --- | --- |
-| Which customers return? | Group buyers by first observed purchase month using `customer_unique_id`. Count distinct returning buyers in subsequent months. |
-| Which categories generate revenue? | Sum item prices by product category and reconcile the total to raw item prices. Track freight and payments separately. |
-| How do reviews differ for late deliveries? | Compare scores for late and on-time deliveries at order grain, using one consistently selected review per order. Interpret the difference as an association. |
-
-The fixture deliberately gives one order two items, two payments and two reviews. Joining all three tables directly would count each item's price four times. Future mart checks will cover unique grain, required keys, dimension relationships and revenue reconciliation.
-
-Profit will be an estimate based on an explicitly labelled assumed-cost seed. Full-data findings and recommended actions are pending validation. The synthetic fixture supports testing only.
 
 ## Deployment
 
