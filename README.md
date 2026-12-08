@@ -1,5 +1,9 @@
 # Ecommerce Profit Pipeline
 
+![Python 3.12](https://img.shields.io/badge/Python-3.12-356786) ![DuckDB raw storage](https://img.shields.io/badge/DuckDB-raw%20storage-876014) ![pytest fixture tests](https://img.shields.io/badge/pytest-fixture%20tests-246758) [![GitHub Actions fixture checks](https://github.com/chamanvashishth/Ecommerce-Profit-Pipeline/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/chamanvashishth/Ecommerce-Profit-Pipeline/actions/workflows/test.yml)
+
+**Planned stack** · dbt-duckdb for SQL models · Streamlit for the dashboard
+
 A shopper spends R$100 on two products. The marketplace records the items, freight, payments and reviews in separate files. How do you put the order back together and still get R$100?
 
 This project uses Olist’s Brazilian marketplace data to measure category revenue, estimate profit under explicit cost assumptions, and study repeat purchases and delivery ratings. **The raw warehouse runs today.** The analytical models and dashboard are the next milestones.
@@ -12,15 +16,20 @@ In the [synthetic order items](tests/fixtures/olist_order_items_dataset.csv), or
 
 Join those three files on order ID and each item appears four times. That explains the R$400 in the animation. The design rule follows directly: sum merchandise at **one row per order and item number**. Handle payments and reviews at order level before bringing them alongside sales.
 
-## What you can run
+## What happens when you run the loader?
 
-| Component | What happens |
+![Five stages of a raw refresh. Python checks the files, DuckDB loads them in a transaction and commits. A repeat load keeps three item rows. A failed refresh rolls back and preserves the same three rows.](docs/images/raw-refresh.gif)
+
+Follow the **saved database** on the right. The middle column shows the work DuckDB is doing. A change becomes part of the saved snapshot only when the whole refresh succeeds.
+
+| Point in the run | What happens behind the scenes |
 | --- | --- |
-| [Python loader](load_raw.py) | Reads the nine CSVs and replaces nine tables in DuckDB’s `raw` schema in one transaction. A bad input file rolls the refresh back. |
-| [Test fixture](tests/fixtures/) | Two orders share a buyer. One order has multiple items, payments and reviews. Every source row fits on screen. |
-| [Fixture checks](tests/test_raw.py) | Compare every row after two loads, exercise rollback, and check the missing-file error. [GitHub Actions](.github/workflows/test.yml) runs them on pushes and pull requests. |
+| Before opening DuckDB | Python checks for all nine expected filenames. If one is missing, the error names it and the run stops. |
+| While reading the CSVs | DuckDB starts one transaction, creates the raw schema if needed, replaces each table and counts its rows. Columns stay as text so a ZIP prefix like `01001` keeps its leading zero. |
+| When every file succeeds | DuckDB commits the nine tables together. Python then prints the row counts. Running the same files again replaces the same rows. |
+| If a file fails midway | DuckDB rolls back the entire transaction. Even tables processed before the failure return to their previous state. |
 
-Raw values stay as text so a ZIP prefix such as `01001` survives ingestion. Types and business rules belong in staging.
+**On GitHub:** Every push and pull request runs the fixture tests in a fresh environment. They compare every row after two loads, deliberately break a later input to verify rollback, and check the missing-file error. [Loader implementation](load_raw.py) · [Test cases](tests/test_raw.py) · [CI workflow](.github/workflows/test.yml)
 
 ### Try it with Python 3.12
 
