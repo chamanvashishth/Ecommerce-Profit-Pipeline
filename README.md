@@ -1,69 +1,28 @@
 # Ecommerce Profit Pipeline
 
-**What sold, who came back, and did late orders receive lower ratings?** This project uses Olist’s Brazilian marketplace data to help a retail team answer those questions. It also aims to estimate how much of each sale remains after assumed product costs.
+A shopper spends R$100 on two products. The marketplace records the items, freight, payments and reviews in separate files. How do you put the order back together and still get R$100?
 
-```mermaid
-flowchart TD
-    O["A shopper places an order"]
-    O --> I["Items and prices"]
-    O --> B["Buyer and purchase date"]
-    O --> D["Delivery date and reviews"]
-    I --> R["Which categories earn revenue?"]
-    B --> C["Which buyers shop again?"]
-    D --> S["Do late orders get lower ratings?"]
-    R --> P["With assumed costs, what profit is left?"]
-```
+This project uses Olist’s Brazilian marketplace data to measure category revenue, estimate profit under explicit cost assumptions, and study repeat purchases and delivery ratings. **The raw warehouse runs today.** The analytical models and dashboard are the next milestones.
 
-**Available today:** A Python loader brings nine CSV files into DuckDB in one transaction. A small synthetic dataset lets anyone try it, and GitHub Actions checks each push. The business metrics and Streamlit dashboard are planned.
+![Animated receipt for synthetic order o1. Its two items cost R$40 and R$60. Joining two payments doubles their sum to R$200. Joining two reviews doubles it again to R$400. The two original item keys total R$100.](docs/images/order-receipt.gif)
 
-## Why counting an order is harder than it looks
+### Read the receipt
 
-Consider order `o1` from the [sample data](tests/fixtures/). The shopper bought two items, split the payment and left two review records.
+In the [synthetic order items](tests/fixtures/olist_order_items_dataset.csv), order `o1` contains **R$40 + R$60 in merchandise** and **R$4 + R$6 in freight**. The [payments file](tests/fixtures/olist_order_payments_dataset.csv) balances to the cent: R$80 on a card plus a R$30 voucher covers the R$110 bill. The [reviews file](tests/fixtures/olist_order_reviews_dataset.csv) holds two ratings for that delivery.
 
-| What happened | Records for this order | What they tell us |
-| --- | --- | --- |
-| Two items sold | R$40 + R$60 | R$100 merchandise revenue |
-| Freight charged | R$4 + R$6 | R$10 shipping |
-| Payment split | R$80 by card + R$30 by voucher | R$110 collected |
-| Two reviews recorded | 2 stars and 3 stars | Two scores for one delivery |
+Join those three files on order ID and each item appears four times. That explains the R$400 in the animation. The design rule follows directly: sum merchandise at **one row per order and item number**. Handle payments and reviews at order level before bringing them alongside sales.
 
-Joining items, payments and reviews on order ID creates **2 × 2 × 2 = 8 rows**. Adding the item prices across those rows produces **R$400** for a sale worth **R$100**. The planned item table will count each item once. Payment and review records will be handled separately at the order level.
+## What you can run
 
-## From CSV files to a dashboard
+| Component | What happens |
+| --- | --- |
+| [Python loader](load_raw.py) | Reads the nine CSVs and replaces nine tables in DuckDB’s `raw` schema in one transaction. A bad input file rolls the refresh back. |
+| [Test fixture](tests/fixtures/) | Two orders share a buyer. One order has multiple items, payments and reviews. Every source row fits on screen. |
+| [Fixture checks](tests/test_raw.py) | Compare every row after two loads, exercise rollback, and check the missing-file error. [GitHub Actions](.github/workflows/test.yml) runs them on pushes and pull requests. |
 
-```mermaid
-flowchart TD
-    subgraph built["Available today"]
-        A["Olist CSVs or synthetic fixtures"] --> B["Python loader"]
-        B --> C["DuckDB raw tables"]
-    end
-    subgraph planned["Planned"]
-        D["dbt staging: type amounts and dates"] --> E["Intermediate models: resolve payments and reviews"]
-        E --> F["Marts: sales, repeat purchases and delivery ratings"]
-        G["Seed file: assumed product costs"] --> F
-        F --> H["Streamlit dashboard"]
-    end
-    C --> D
-```
+Raw values stay as text so a ZIP prefix such as `01001` survives ingestion. Types and business rules belong in staging.
 
-The loader replaces all nine raw tables together. A corrected source file is reflected on the next run, and a failed refresh preserves the previous snapshot. Raw columns retain text values, including leading zeros in ZIP code prefixes.
-
-## What the metrics will mean
-
-| Metric | How it will be calculated | Decision it can inform |
-| --- | --- | --- |
-| Category revenue | Sum item prices by product category. Keep freight separate and check the total against raw item prices. | Which categories deserve a closer look at pricing or assortment? |
-| Estimated profit | Subtract costs from a clearly labelled assumption file from merchandise revenue. | Which categories still look attractive if assumed costs rise? |
-| Repeat purchases | Group buyers by first observed purchase month using `customer_unique_id`, then count distinct buyers who return in later months. | Which customer groups warrant a retention experiment? |
-| Delivery and ratings | Compare review scores for late and on-time orders using one consistently selected review per order. | Where should operations investigate the delivery experience? |
-
-The planned sales fact, `fct_order_items`, will contain one row per `(order_id, order_item_id)` and link to customer, product, seller and date dimensions. Tests will check the item key, required fields, dimension relationships and revenue reconciliation.
-
-**Interpretation limits:** Repeat purchasing is observable only within the dataset’s time window. Delivery comparisons show an association. Profit depends on assumed costs. Full-data findings and actions will be published after the models pass validation.
-
-## Run the sample
-
-Use Python 3.12. Clone the repository and run these commands from its root, preferably in a virtual environment.
+### Try it with Python 3.12
 
 ```sh
 git clone https://github.com/chamanvashishth/Ecommerce-Profit-Pipeline.git
@@ -73,30 +32,45 @@ python load_raw.py --source tests/fixtures --database data/sample.duckdb
 python -m pytest -q
 ```
 
-The loader prints a row count for each of nine tables. The sample contains two orders, three items, three payments and three reviews. Repeat the load command to check that the counts stay the same. Expect three passing tests covering row-for-row agreement on reruns, rollback after a failed refresh and a missing input file.
+**Expected check:** nine table counts, including two orders, three items, three payments and three reviews. Run the loader again against the same database to get the same counts. The test suite should report `3 passed`.
 
-## Run with the Olist dataset
-
-Download and extract the [Brazilian E-Commerce Public Dataset by Olist](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce). Place the nine CSVs directly in `data/olist/` with their original filenames, then run:
+For a full load, extract the nine [Olist CSVs from Kaggle](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) into `data/olist/` with their original names. Use a separate database for this run:
 
 ```sh
 python load_raw.py --source data/olist --database data/olist.duckdb
 ```
 
-The sample and full runs write separate database files. The downloaded data and generated databases are excluded from Git.
+## What the warehouse will answer
 
-## Deployment
+| Business question | Calculation and interpretation |
+| --- | --- |
+| Which categories bring in sales, and which retain the most after costs? | Sum item prices by category and reconcile the total to raw item revenue. Subtract costs from a labelled assumptions file to estimate profit. Freight stays separate. |
+| Which buyers shop again? | Follow each `customer_unique_id` from its first observed purchase month. Count distinct buyers returning in each later month. Recent cohorts have less time to return. |
+| How do customers rate late deliveries? | Compare late and on-time deliveries at one row per order, with a consistent rule for multiple reviews. A score gap can guide investigation into delivery problems. It cannot establish their cause. |
 
-**Today:** Run the loader locally and use GitHub Actions for fixture checks on pushes and pull requests. The loader is a command-line program.
+### Planned model structure
 
-**Dashboard milestone:** Deploy the dashboard on [Streamlit Community Cloud](https://share.streamlit.io/). First add a root-level `streamlit_app.py`, declare its dependencies and give the hosted app access to the validated marts. The local `data/` directory is excluded from Git, so the hosted app needs its own data source. A reproducible portfolio demo can build sample marts from the committed fixtures and label them as synthetic.
+```mermaid
+flowchart TD
+    raw["DuckDB · nine raw tables"] --> stg["Staging · type dates and amounts"]
+    stg --> items["Items · preserve each sale"]
+    stg --> orders["Orders · resolve payments and reviews"]
+    items --> marts["Marts · sales, buyers and deliveries"]
+    orders --> marts
+    costs["Assumed product costs"] --> marts
+    marts --> app["Streamlit · explore the results"]
+    classDef live fill:#c5edda,stroke:#28765c,color:#123a30
+    classDef model fill:#e1ecff,stroke:#506a9d,color:#182e50
+    classDef assumption fill:#ffe2b9,stroke:#98602b,color:#50301c
+    classDef dashboard fill:#eadcf7,stroke:#796091,color:#362449
+    class raw live
+    class stg,items,orders,marts model
+    class costs assumption
+    class app dashboard
+```
 
-Once the app runs locally with `python -m streamlit run streamlit_app.py`, choose **Create app** in Community Cloud. Select `chamanvashishth/Ecommerce-Profit-Pipeline`, branch `main` and entrypoint `streamlit_app.py`. [Streamlit deployment guide](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/deploy)
+The item fact, `fct_order_items`, will link to customer, product, seller and date dimensions. Its checks will cover unique item keys, required fields, dimension relationships and revenue reconciliation. Full-dataset findings and recommended actions are pending those checks. All figures in the animated receipt come from the synthetic fixture.
 
-## Repository guide
+### Dashboard deployment
 
-- [Raw loader](load_raw.py)
-- [Synthetic CSV fixtures](tests/fixtures/)
-- [Loader tests](tests/test_raw.py)
-- [GitHub Actions workflow](.github/workflows/test.yml)
-- [Pinned dependencies](requirements.txt)
+The planned host is [Streamlit Community Cloud](https://share.streamlit.io/). The repository currently runs as a command-line pipeline. Once the dashboard is built, its deployment settings will be branch `main` and entrypoint `streamlit_app.py`. The hosted app will need its dependencies and access to validated marts because local DuckDB files are excluded from Git. [Deployment guide](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/deploy)
